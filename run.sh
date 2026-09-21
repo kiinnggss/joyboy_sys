@@ -68,7 +68,7 @@ if [ -z "$TUNNEL_URL" ]; then
     exit 1
 fi
 
-TOKEN=$(python3 -c "from config import load_config, generate_token; print(generate_token(load_config()))")
+TOKEN=$(python3 -c "from config import load_config, create_token; print(create_token(load_config()))")
 DIRECT_URL="${TUNNEL_URL}/#token=${TOKEN}"
 
 echo "=========================================================="
