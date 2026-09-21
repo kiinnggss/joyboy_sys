@@ -11,9 +11,11 @@ from config import reset_rate_limiter, create_token
 def cleanup_server_state():
     reset_rate_limiter()
     server.chat_queues.clear()
+    server.chat_subscribers.clear()
     server.runner.conversations.clear()
     yield
     server.chat_queues.clear()
+    server.chat_subscribers.clear()
     server.runner.conversations.clear()
 
 
@@ -204,8 +206,13 @@ async def test_chat_post_and_stream_integration(monkeypatch):
         assert chat_resp.status_code == 200
         assert chat_resp.json() == {"status": "queued"}
 
-        # Wait briefly for worker task to populate events into queue, then append sentinel
-        await asyncio.sleep(0.05)
+        # Wait on active_tasks to ensure worker task populates events into queue, then append sentinel
+        if server._active_tasks:
+            await asyncio.gather(*list(server._active_tasks), return_exceptions=True)
+        for _ in range(50):
+            if conv_id in server.chat_queues and server.chat_queues[conv_id].qsize() >= 3:
+                break
+            await asyncio.sleep(0.005)
         q = server.chat_queues[conv_id]
         await q.put(None)
 
@@ -221,6 +228,77 @@ async def test_chat_post_and_stream_integration(monkeypatch):
         assert events[0]["type"] == "status"
         assert events[1]["type"] == "chat_token"
         assert events[2]["type"] == "chat_complete"
+
+
+@pytest.mark.asyncio
+async def test_chat_stream_multiple_subscribers(monkeypatch):
+    """Verify that multiple concurrent subscribers receive broadcasted events."""
+    async def mock_run_prompt(conv_id: str, prompt: str):
+        yield {"type": "status", "content": "Thinking..."}
+        yield {"type": "chat_token", "content": f"Echo: {prompt}"}
+        yield {"type": "chat_complete", "content": f"Echo: {prompt}", "speech_text": "Echo"}
+
+    monkeypatch.setattr(server.runner, "run_prompt", mock_run_prompt)
+
+    auth_token = create_token(server.config.secret_key)
+    headers = {"Authorization": f"Bearer {auth_token}"}
+    conv_id = "multi-subscriber-conv"
+
+    # Subscriber 1 connects
+    client1_queue = asyncio.Queue()
+    server.chat_subscribers.setdefault(conv_id, set()).add(client1_queue)
+
+    # Subscriber 2 connects
+    client2_queue = asyncio.Queue()
+    server.chat_subscribers[conv_id].add(client2_queue)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        # Dispatch chat turn
+        resp = await ac.post(
+            "/api/chat",
+            json={"conversation_id": conv_id, "prompt": "broadcast test"},
+            headers=headers
+        )
+        assert resp.status_code == 200
+
+        # Wait for worker task to finish
+        if server._active_tasks:
+            await asyncio.gather(*list(server._active_tasks), return_exceptions=True)
+
+        # Both subscriber queues should have received all 3 events
+        assert client1_queue.qsize() == 3
+        assert client2_queue.qsize() == 3
+
+        ev1_sub1 = await client1_queue.get()
+        ev1_sub2 = await client2_queue.get()
+        assert ev1_sub1 == ev1_sub2 == {"type": "status", "content": "Thinking..."}
+
+        ev2_sub1 = await client1_queue.get()
+        ev2_sub2 = await client2_queue.get()
+        assert ev2_sub1 == ev2_sub2 == {"type": "chat_token", "content": "Echo: broadcast test"}
+
+        ev3_sub1 = await client1_queue.get()
+        ev3_sub2 = await client2_queue.get()
+        assert ev3_sub1["type"] == ev3_sub2["type"] == "chat_complete"
+
+    # Verify disconnect unregistration via chat_stream endpoint
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        stream_conv_id = "stream-cleanup-conv"
+        q_sentinel = asyncio.Queue()
+        server.chat_queues[stream_conv_id] = q_sentinel
+        await q_sentinel.put({"type": "chat_token", "content": "hello"})
+        await q_sentinel.put(None)
+
+        async with ac.stream("GET", f"/api/chat/stream/{stream_conv_id}?token={auth_token}") as stream_resp:
+            assert stream_resp.status_code == 200
+            events = []
+            async for line in stream_resp.aiter_lines():
+                if line.startswith("data: "):
+                    events.append(json.loads(line[6:]))
+            assert len(events) == 1
+
+        # After stream exits, client queue is cleaned up from chat_subscribers
+        assert stream_conv_id not in server.chat_subscribers
 
 
 @pytest.mark.asyncio

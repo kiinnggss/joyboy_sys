@@ -11,6 +11,7 @@ from config import reset_rate_limiter
 def cleanup_server_state(monkeypatch):
     reset_rate_limiter()
     server.chat_queues.clear()
+    server.chat_subscribers.clear()
     server.runner.conversations.clear()
 
     async def default_mock_run_prompt(conv_id: str, prompt: str):
@@ -22,6 +23,7 @@ def cleanup_server_state(monkeypatch):
     monkeypatch.setattr(server.runner, "run_prompt", default_mock_run_prompt)
     yield
     server.chat_queues.clear()
+    server.chat_subscribers.clear()
     server.runner.conversations.clear()
 
 
@@ -118,8 +120,13 @@ async def test_end_to_end_full_flow_with_sse_streaming(monkeypatch):
         assert chat_resp.status_code == 200
         assert chat_resp.json()["status"] == "queued"
 
-        # Wait briefly for worker task to produce items in the queue
-        await asyncio.sleep(0.05)
+        # Wait on server._active_tasks and poll queue to ensure worker task finishes before enqueuing sentinel
+        if server._active_tasks:
+            await asyncio.gather(*list(server._active_tasks), return_exceptions=True)
+        for _ in range(50):
+            if conv_id in server.chat_queues and server.chat_queues[conv_id].qsize() >= 4:
+                break
+            await asyncio.sleep(0.005)
         q = server.chat_queues[conv_id]
         # Append sentinel None so the SSE stream generator exits cleanly
         await q.put(None)

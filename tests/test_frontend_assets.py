@@ -75,6 +75,11 @@ async def test_get_app_js():
         assert "btnClearLogs" in js
         assert "terminal_log" in js
         assert "appendTerminalLog" in js
+        # DOM capping & Ctrl+O shortcut
+        assert "childElementCount" in js
+        assert "removeChild" in js
+        assert "ctrlKey" in js
+        assert "metaKey" in js
 
 
 @pytest.mark.asyncio

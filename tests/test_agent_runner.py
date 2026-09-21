@@ -4,8 +4,9 @@ import sys
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 import json
+import asyncio
 import pytest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, patch, MagicMock
 from config import AppConfig
 from agent_runner import AgentRunner, parse_stream_line
 
@@ -320,3 +321,87 @@ async def test_run_prompt_exception_handling():
     assert "agy binary not found" in error_events[0]["content"]
     assert events[-2]["type"] == "chat_complete"
     assert events[-1] == {"type": "status", "content": "Idle"}
+
+
+@pytest.mark.asyncio
+async def test_run_prompt_cleanup_on_early_generator_close():
+    cfg = AppConfig(agy_binary="/mock/bin/agy")
+    runner = AgentRunner(cfg)
+    conv_id = runner.start_conversation()
+
+    mock_process = AsyncMock()
+    mock_process.returncode = None
+    mock_process.terminate = MagicMock()
+
+    async def mock_readline():
+        await asyncio.sleep(0.01)
+        return json.dumps({"type": "text_delta", "content": "stream chunk"}).encode() + b"\n"
+
+    mock_process.stdout.readline = mock_readline
+
+    stderr_cancelled = False
+    async def mock_stderr_read():
+        nonlocal stderr_cancelled
+        try:
+            await asyncio.sleep(100)
+        except asyncio.CancelledError:
+            stderr_cancelled = True
+            raise
+        return b""
+
+    mock_process.stderr.read = mock_stderr_read
+
+    with patch("asyncio.create_subprocess_exec", return_value=mock_process):
+        gen = runner.run_prompt(conv_id, "test prompt")
+        first_event = await anext(gen)
+        assert first_event["type"] == "status"
+        second_event = await anext(gen)
+        assert second_event["type"] == "chat_token"
+        # Close generator early
+        await gen.aclose()
+
+    mock_process.terminate.assert_called_once()
+    assert stderr_cancelled is True
+
+
+@pytest.mark.asyncio
+async def test_run_prompt_cleanup_on_cancellation():
+    cfg = AppConfig(agy_binary="/mock/bin/agy")
+    runner = AgentRunner(cfg)
+    conv_id = runner.start_conversation()
+
+    mock_process = AsyncMock()
+    mock_process.returncode = None
+    mock_process.terminate = MagicMock()
+
+    async def hanging_readline():
+        await asyncio.sleep(100)
+        return b""
+
+    mock_process.stdout.readline = hanging_readline
+
+    stderr_cancelled = False
+    async def mock_stderr_read():
+        nonlocal stderr_cancelled
+        try:
+            await asyncio.sleep(100)
+        except asyncio.CancelledError:
+            stderr_cancelled = True
+            raise
+        return b""
+
+    mock_process.stderr.read = mock_stderr_read
+
+    async def consume():
+        async for _ in runner.run_prompt(conv_id, "test cancellation"):
+            pass
+
+    with patch("asyncio.create_subprocess_exec", return_value=mock_process):
+        task = asyncio.create_task(consume())
+        await asyncio.sleep(0.01)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    mock_process.terminate.assert_called_once()
+    assert stderr_cancelled is True

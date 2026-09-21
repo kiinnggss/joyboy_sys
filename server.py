@@ -15,8 +15,9 @@ config = load_config()
 runner = AgentRunner(config)
 app = FastAPI(title="Antigravity Mobile PWA")
 
-# In-memory turn queues for SSE streams
+# In-memory turn queues and subscriber sets for SSE streams
 chat_queues: Dict[str, asyncio.Queue] = {}
+chat_subscribers: Dict[str, Set[asyncio.Queue]] = {}
 _active_tasks: Set[asyncio.Task] = set()
 
 
@@ -63,13 +64,22 @@ async def chat_post(req: ChatRequest, authorized: bool = Depends(verify_auth)):
     if req.conversation_id not in chat_queues:
         chat_queues[req.conversation_id] = asyncio.Queue()
 
-    # Run the turn in background and pipe events to the queue
+    # Run the turn in background and broadcast events to subscriber queues
     async def worker():
         try:
             async for event in runner.run_prompt(req.conversation_id, req.prompt):
-                await chat_queues[req.conversation_id].put(event)
+                if req.conversation_id in chat_queues:
+                    await chat_queues[req.conversation_id].put(event)
+                subscribers = list(chat_subscribers.get(req.conversation_id, set()))
+                for q in subscribers:
+                    await q.put(event)
         except Exception as e:
-            await chat_queues[req.conversation_id].put({"type": "error", "content": str(e)})
+            err_event = {"type": "error", "content": str(e)}
+            if req.conversation_id in chat_queues:
+                await chat_queues[req.conversation_id].put(err_event)
+            subscribers = list(chat_subscribers.get(req.conversation_id, set()))
+            for q in subscribers:
+                await q.put(err_event)
 
     task = asyncio.create_task(worker())
     _active_tasks.add(task)
@@ -82,14 +92,20 @@ async def chat_stream(conversation_id: str, token: str = ""):
     if not validate_token(token, config.secret_key):
         raise HTTPException(status_code=401, detail="Invalid token")
 
-    if conversation_id not in chat_queues:
-        chat_queues[conversation_id] = asyncio.Queue()
+    client_queue: asyncio.Queue = asyncio.Queue()
+    if conversation_id not in chat_subscribers:
+        chat_subscribers[conversation_id] = set()
+    chat_subscribers[conversation_id].add(client_queue)
+
+    if conversation_id in chat_queues:
+        legacy_q = chat_queues[conversation_id]
+        while not legacy_q.empty():
+            client_queue.put_nowait(legacy_q.get_nowait())
 
     async def event_generator():
-        q = chat_queues[conversation_id]
         try:
             while True:
-                event = await q.get()
+                event = await client_queue.get()
                 if event is None:
                     break
                 yield f"data: {json.dumps(event)}\n\n"
@@ -97,6 +113,11 @@ async def chat_stream(conversation_id: str, token: str = ""):
                     pass
         except asyncio.CancelledError:
             pass
+        finally:
+            if conversation_id in chat_subscribers:
+                chat_subscribers[conversation_id].discard(client_queue)
+                if not chat_subscribers[conversation_id]:
+                    chat_subscribers.pop(conversation_id, None)
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
 

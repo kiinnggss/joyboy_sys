@@ -38,6 +38,13 @@ btnClearLogs.onclick = () => {
   terminalLogs.innerHTML = "";
 };
 
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
+    e.preventDefault();
+    terminalDrawer.classList.toggle("open");
+  }
+});
+
 // PWA Service Worker registration
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -237,6 +244,9 @@ function connectSSE() {
 }
 
 function appendTerminalLog(line) {
+  while (terminalLogs.childElementCount >= 500) {
+    terminalLogs.removeChild(terminalLogs.firstChild);
+  }
   const div = document.createElement("div");
   div.className = "terminal-line";
   div.textContent = line;

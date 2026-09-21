@@ -111,48 +111,57 @@ class AgentRunner:
         process = None
         stderr_task = None
         try:
-            process = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
-            )
-            # Drain stderr concurrently in the background to prevent pipe buffer deadlock
-            stderr_task = asyncio.create_task(process.stderr.read())
+            try:
+                process = await asyncio.create_subprocess_exec(
+                    *cmd,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE
+                )
+                # Drain stderr concurrently in the background to prevent pipe buffer deadlock
+                stderr_task = asyncio.create_task(process.stderr.read())
 
-            while True:
-                line = await process.stdout.readline()
-                if not line:
-                    break
-                decoded = line.decode(errors="replace")
-                event = parse_stream_line(decoded)
-                if event["type"] == "chat_token":
-                    full_text.append(event["content"])
-                if event["type"] != "noop":
-                    yield event
+                while True:
+                    line = await process.stdout.readline()
+                    if not line:
+                        break
+                    decoded = line.decode(errors="replace")
+                    event = parse_stream_line(decoded)
+                    if event["type"] == "chat_token":
+                        full_text.append(event["content"])
+                    if event["type"] != "noop":
+                        yield event
 
-            await process.wait()
-            err = await stderr_task
-            if process.returncode != 0:
-                yield {"type": "error", "content": err.decode(errors="replace")}
+                await process.wait()
+                err = await stderr_task
+                if process.returncode != 0:
+                    yield {"type": "error", "content": err.decode(errors="replace")}
 
-        except Exception as e:
+            except Exception as e:
+                yield {"type": "error", "content": str(e)}
+
+            complete_response = "".join(full_text)
+            conv["history"].append({"role": "assistant", "content": complete_response})
+
+            speech_text = sanitize_for_speech(complete_response)
+            yield {
+                "type": "chat_complete",
+                "content": complete_response,
+                "speech_text": speech_text
+            }
+            yield {"type": "status", "content": "Idle"}
+        finally:
             if stderr_task and not stderr_task.done():
                 stderr_task.cancel()
                 try:
                     await stderr_task
                 except (asyncio.CancelledError, Exception):
                     pass
-            yield {"type": "error", "content": str(e)}
-
-        complete_response = "".join(full_text)
-        conv["history"].append({"role": "assistant", "content": complete_response})
-
-        speech_text = sanitize_for_speech(complete_response)
-        yield {
-            "type": "chat_complete",
-            "content": complete_response,
-            "speech_text": speech_text
-        }
-        yield {"type": "status", "content": "Idle"}
+            if process and process.returncode is None:
+                try:
+                    process.terminate()
+                except ProcessLookupError:
+                    pass
+                except Exception:
+                    pass
 
     send_prompt = run_prompt
