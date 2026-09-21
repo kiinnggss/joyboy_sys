@@ -51,7 +51,7 @@ SERVER_PID=$!
 
 # 6. Start Cloudflare Tunnel and wait for public URL
 echo "Starting Cloudflare quick tunnel..."
-$CF tunnel --url http://127.0.0.1:8000 > "$CF_LOG" 2>&1 &
+$CF tunnel --protocol http2 --url http://127.0.0.1:8000 > "$CF_LOG" 2>&1 &
 CF_PID=$!
 
 TUNNEL_URL=""
@@ -68,12 +68,26 @@ if [ -z "$TUNNEL_URL" ]; then
     exit 1
 fi
 
+TOKEN=$(python3 -c "from config import load_config, generate_token; print(generate_token(load_config()))")
+DIRECT_URL="${TUNNEL_URL}/#token=${TOKEN}"
+
 echo "=========================================================="
 echo " Antigravity Mobile PWA is Ready!"
 echo " Public URL: $TUNNEL_URL"
 echo " Access PIN: $APP_PIN"
+echo " Direct Link: $DIRECT_URL"
 echo "=========================================================="
 echo "Scan this QR code with your phone camera to open:"
-python3 -c "import qrcode; qr = qrcode.QRCode(); qr.add_data('$TUNNEL_URL'); qr.print_ascii(invert=True)"
+python3 -c "
+import qrcode
+qr = qrcode.QRCode()
+qr.add_data('$DIRECT_URL')
+qr.print_ascii(invert=True)
+try:
+    img = qr.make_image(fill_color='black', back_color='white')
+    img.save('/home/joyboy/.gemini/antigravity-cli/brain/2c0c0114-4894-4840-a3d3-2ab06d461008/mobile_qr.png')
+except Exception:
+    pass
+"
 
 wait $SERVER_PID
