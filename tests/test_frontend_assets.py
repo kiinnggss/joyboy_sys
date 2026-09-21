@@ -20,6 +20,9 @@ async def test_get_root_index_html():
         assert 'id="chat-feed"' in text
         assert 'id="bottom-dock"' in text
         assert 'src="/app.js"' in text
+        # Apple PWA meta tags
+        assert 'name="apple-mobile-web-app-capable"' in text
+        assert 'rel="apple-touch-icon"' in text
 
 
 @pytest.mark.asyncio
@@ -47,6 +50,10 @@ async def test_get_app_js():
         assert "EventSource" in js
         assert "sendMessage" in js
         assert "setupSpeechRecognition" in js
+        # Authentication recovery & new chat & transcript tracking
+        assert "handleAuthFailure" in js
+        assert "btnNewChat" in js
+        assert "spokenTranscript" in js
 
 
 @pytest.mark.asyncio
@@ -76,6 +83,7 @@ async def test_get_sw_js():
         assert "caches.open" in js
         assert "install" in js
         assert "fetch" in js
+        assert "/icon-192.png" in js
 
 
 @pytest.mark.asyncio

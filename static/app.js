@@ -4,6 +4,8 @@ let conversationId = localStorage.getItem("antigravity_conv_id") || "";
 let isAudioEnabled = true;
 let recognition = null;
 let isRecording = false;
+let spokenTranscript = "";
+let eventSource = null;
 
 const chatFeed = document.getElementById("chat-feed");
 const textInput = document.getElementById("text-input");
@@ -12,6 +14,8 @@ const btnSend = document.getElementById("btn-send");
 const preview = document.getElementById("transcription-preview");
 const badgeStatus = document.getElementById("badge-status");
 const btnToggleSound = document.getElementById("btn-toggle-sound");
+const btnTerminal = document.getElementById("btn-terminal");
+const btnNewChat = document.getElementById("btn-new-chat");
 const pinOverlay = document.getElementById("pin-overlay");
 const pinInput = document.getElementById("pin-input");
 const btnSubmitPin = document.getElementById("btn-submit-pin");
@@ -20,6 +24,20 @@ const pinError = document.getElementById("pin-error");
 // PWA Service Worker registration
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
+
+function handleAuthFailure() {
+  token = "";
+  conversationId = "";
+  localStorage.removeItem("antigravity_token");
+  localStorage.removeItem("antigravity_conv_id");
+  if (eventSource) {
+    eventSource.close();
+    eventSource = null;
+  }
+  pinOverlay.style.display = "flex";
+  pinError.textContent = "Session expired or invalid. Please enter PIN.";
+  pinError.style.display = "block";
 }
 
 // Authentication
@@ -40,11 +58,19 @@ btnSubmitPin.onclick = async () => {
     const data = await res.json();
     token = data.token;
     localStorage.setItem("antigravity_token", token);
+    pinError.style.display = "none";
+    pinInput.value = "";
     pinOverlay.style.display = "none";
     initApp();
   } catch (e) {
     pinError.textContent = "Network error";
     pinError.style.display = "block";
+  }
+};
+
+pinInput.onkeydown = (e) => {
+  if (e.key === "Enter") {
+    btnSubmitPin.click();
   }
 };
 
@@ -54,17 +80,60 @@ if (token) {
 }
 
 async function initApp() {
+  if (!token) {
+    handleAuthFailure();
+    return;
+  }
+
   if (!conversationId) {
-    const res = await fetch("/api/conversations/new", {
-      method: "POST",
-      headers: { "Authorization": `Bearer ${token}` }
-    });
-    const data = await res.json();
-    conversationId = data.conversation_id;
-    localStorage.setItem("antigravity_conv_id", conversationId);
+    try {
+      const res = await fetch("/api/conversations/new", {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${token}` }
+      });
+      if (res.status === 401 || !res.ok) {
+        handleAuthFailure();
+        return;
+      }
+      const data = await res.json();
+      conversationId = data.conversation_id;
+      localStorage.setItem("antigravity_conv_id", conversationId);
+    } catch (e) {
+      pinError.textContent = "Network error";
+      pinError.style.display = "block";
+      return;
+    }
   }
   setupSpeechRecognition();
   connectSSE();
+}
+
+// New chat handler
+if (btnNewChat) {
+  btnNewChat.onclick = async () => {
+    if (!token) {
+      handleAuthFailure();
+      return;
+    }
+    try {
+      const res = await fetch("/api/conversations/new", {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${token}` }
+      });
+      if (res.status === 401 || !res.ok) {
+        handleAuthFailure();
+        return;
+      }
+      const data = await res.json();
+      conversationId = data.conversation_id;
+      localStorage.setItem("antigravity_conv_id", conversationId);
+      chatFeed.innerHTML = "";
+      badgeStatus.textContent = "Idle";
+      connectSSE();
+    } catch (e) {
+      console.error("Failed to create new conversation:", e);
+    }
+  };
 }
 
 function setupSpeechRecognition() {
@@ -73,12 +142,16 @@ function setupSpeechRecognition() {
     btnMic.style.display = "none";
     return;
   }
+  if (recognition) {
+    return;
+  }
   recognition = new SpeechRec();
   recognition.continuous = false;
   recognition.interimResults = true;
 
   recognition.onstart = () => {
     isRecording = true;
+    spokenTranscript = "";
     btnMic.classList.add("recording");
     preview.textContent = "Listening...";
   };
@@ -88,6 +161,7 @@ function setupSpeechRecognition() {
     for (let i = e.resultIndex; i < e.results.length; i++) {
       transcript += e.results[i][0].transcript;
     }
+    spokenTranscript = transcript;
     preview.textContent = transcript;
     textInput.value = transcript;
   };
@@ -95,11 +169,12 @@ function setupSpeechRecognition() {
   recognition.onend = () => {
     isRecording = false;
     btnMic.classList.remove("recording");
-    const spoken = textInput.value.trim();
+    const spoken = spokenTranscript.trim();
+    spokenTranscript = "";
+    preview.textContent = "";
     if (spoken) {
       sendMessage(spoken);
       textInput.value = "";
-      preview.textContent = "";
     }
   };
 
@@ -107,16 +182,23 @@ function setupSpeechRecognition() {
     if (isRecording) {
       recognition.stop();
     } else {
+      spokenTranscript = "";
       recognition.start();
     }
   };
 }
 
 function connectSSE() {
-  const es = new EventSource(`/api/chat/stream/${conversationId}?token=${token}`);
+  if (!conversationId || !token) return;
+
+  if (eventSource) {
+    eventSource.close();
+  }
+
+  eventSource = new EventSource(`/api/chat/stream/${conversationId}?token=${token}`);
   let currentBubble = null;
 
-  es.onmessage = (e) => {
+  eventSource.onmessage = (e) => {
     const event = JSON.parse(e.data);
     if (event.type === "status") {
       badgeStatus.textContent = event.content;
@@ -153,14 +235,22 @@ btnToggleSound.onclick = () => {
 async function sendMessage(text) {
   appendBubble("user", text);
   textInput.value = "";
-  await fetch("/api/chat", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Authorization": `Bearer ${token}`
-    },
-    body: JSON.stringify({ conversation_id: conversationId, prompt: text })
-  });
+  try {
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${token}`
+      },
+      body: JSON.stringify({ conversation_id: conversationId, prompt: text })
+    });
+    if (res.status === 401) {
+      handleAuthFailure();
+      return;
+    }
+  } catch (e) {
+    console.error("Failed to send message:", e);
+  }
 }
 
 function appendBubble(role, content) {
