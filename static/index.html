@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Antigravity Mobile</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="manifest" href="/manifest.json">
+</head>
+<body>
+
+  <!-- PIN Entry Modal -->
+  <div id="pin-overlay">
+    <div class="pin-card">
+      <h3>Antigravity Access</h3>
+      <p style="font-size: 0.85rem; color: #9aa5b5;">Enter your passcode</p>
+      <input type="password" id="pin-input" class="pin-input" maxlength="6" inputmode="numeric" placeholder="••••">
+      <button id="btn-submit-pin" class="btn-primary">Unlock</button>
+      <div id="pin-error" style="color: #ef4444; font-size: 0.8rem; display: none;"></div>
+    </div>
+  </div>
+
+  <!-- Main View -->
+  <header>
+    <div class="header-title">Antigravity</div>
+    <div class="header-actions">
+      <span id="badge-status" class="badge-status">Idle</span>
+      <button id="btn-toggle-sound" class="btn-icon" title="Toggle audio reply">🔊</button>
+      <button id="btn-terminal" class="btn-icon" title="Terminal logs (Ctrl+O)">💻</button>
+      <button id="btn-new-chat" class="btn-icon" title="New chat">➕</button>
+    </div>
+  </header>
+
+  <main id="chat-feed"></main>
+
+  <footer id="bottom-dock">
+    <div id="transcription-preview"></div>
+    <div class="input-row">
+      <input type="text" id="text-input" placeholder="Speak or type a command...">
+      <button id="btn-mic" title="Hold/Tap to Speak">🎤</button>
+      <button id="btn-send" class="btn-icon" title="Send" style="display: none;">➤</button>
+    </div>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>

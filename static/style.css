@@ -1,0 +1,202 @@
+/* static/style.css */
+:root {
+  --bg-primary: #121418;
+  --bg-card: #1c1f26;
+  --bg-input: #242933;
+  --text-primary: #f0f3f6;
+  --text-secondary: #9aa5b5;
+  --accent-color: #3b82f6;
+  --accent-hover: #2563eb;
+  --terminal-bg: #090b0e;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Header */
+header {
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  background-color: var(--bg-card);
+  border-bottom: 1px solid #2d333f;
+}
+
+.header-title {
+  font-weight: 600;
+  font-size: 1.1rem;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.btn-icon {
+  background: none;
+  border: none;
+  color: var(--text-primary);
+  font-size: 1.2rem;
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 6px;
+}
+
+.badge-status {
+  font-size: 0.75rem;
+  padding: 3px 8px;
+  border-radius: 12px;
+  background: #222;
+  color: var(--text-secondary);
+}
+
+/* Chat container */
+#chat-feed {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.message-bubble {
+  max-width: 85%;
+  padding: 12px 16px;
+  border-radius: 14px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.message-bubble.user {
+  align-self: flex-end;
+  background-color: var(--accent-color);
+  color: #fff;
+}
+
+.message-bubble.assistant {
+  align-self: flex-start;
+  background-color: var(--bg-card);
+  border: 1px solid #2d333f;
+}
+
+/* Bottom dock */
+#bottom-dock {
+  padding: 12px 16px;
+  background-color: var(--bg-card);
+  border-top: 1px solid #2d333f;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#transcription-preview {
+  font-size: 0.85rem;
+  color: var(--accent-color);
+  min-height: 18px;
+}
+
+.input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#text-input {
+  flex: 1;
+  background-color: var(--bg-input);
+  border: 1px solid #3b4252;
+  border-radius: 20px;
+  padding: 10px 16px;
+  color: var(--text-primary);
+  font-size: 1rem;
+  outline: none;
+}
+
+#btn-mic {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: none;
+  background-color: var(--accent-color);
+  color: white;
+  font-size: 1.2rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+#btn-mic.recording {
+  background-color: #ef4444;
+  animation: pulse 1.5s infinite;
+}
+
+@keyframes pulse {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.08); }
+  100% { transform: scale(1); }
+}
+
+/* PIN overlay */
+#pin-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.92);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+
+.pin-card {
+  background: var(--bg-card);
+  padding: 24px;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  width: 280px;
+}
+
+.pin-input {
+  width: 100%;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid #3b4252;
+  background: var(--bg-input);
+  color: #fff;
+  font-size: 1.2rem;
+  text-align: center;
+  letter-spacing: 4px;
+}
+
+.btn-primary {
+  width: 100%;
+  padding: 10px;
+  border-radius: 8px;
+  border: none;
+  background: var(--accent-color);
+  color: white;
+  font-weight: 600;
+  cursor: pointer;
+}

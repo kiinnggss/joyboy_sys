@@ -1,0 +1,16 @@
+{
+  "name": "Antigravity Assistant",
+  "short_name": "Antigravity",
+  "description": "Mobile companion for Google Antigravity on Linux",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#121212",
+  "theme_color": "#121212",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    }
+  ]
+}
