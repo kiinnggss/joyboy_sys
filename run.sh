@@ -30,31 +30,35 @@ fi
 # 3. Generate PIN if not present
 if [ ! -f ".env" ]; then
     PIN=$(shuf -i 1000-9999 -n 1)
-    echo "APP_PIN=$PIN" > .env
-    echo "APP_SECRET=$(openssl rand -hex 16)" >> .env
+    echo "export APP_PIN=$PIN" > .env
+    echo "export APP_SECRET=$(openssl rand -hex 16)" >> .env
     echo "Created .env with random PIN: $PIN"
 fi
+set -a
 source .env
+set +a
 
-# 4. Start FastAPI server in background
+# 4. Initialize process tracking and register cleanup trap before processes start
+SERVER_PID=""
+CF_PID=""
+CF_LOG=$(mktemp /tmp/cf_tunnel_XXXXXX.log)
+trap 'kill $SERVER_PID 2>/dev/null || true; kill $CF_PID 2>/dev/null || true; rm -f "$CF_LOG"' EXIT INT TERM
+
+# 5. Start FastAPI server in background
 echo "Starting Antigravity PWA server..."
 uvicorn server:app --host 127.0.0.1 --port 8000 --log-level warning &
 SERVER_PID=$!
 
-# 5. Start Cloudflare Tunnel and wait for public URL
+# 6. Start Cloudflare Tunnel and wait for public URL
 echo "Starting Cloudflare quick tunnel..."
-$CF tunnel --url http://127.0.0.1:8000 2>&1 | tee /tmp/cf_tunnel.log &
+$CF tunnel --url http://127.0.0.1:8000 > "$CF_LOG" 2>&1 &
 CF_PID=$!
-
-trap "kill $SERVER_PID 2>/dev/null || true; kill $CF_PID 2>/dev/null || true" EXIT
 
 TUNNEL_URL=""
 for i in {1..30}; do
-    if grep -o "https://[-a-z0-9.]*\.trycloudflare\.com" /tmp/cf_tunnel.log | head -n 1 > /tmp/cf_url.txt; then
-        TUNNEL_URL=$(cat /tmp/cf_url.txt)
-        if [ -n "$TUNNEL_URL" ]; then
-            break
-        fi
+    TUNNEL_URL=$(grep -o "https://[-a-z0-9.]*\.trycloudflare\.com" "$CF_LOG" | head -n 1 || true)
+    if [ -n "$TUNNEL_URL" ]; then
+        break
     fi
     sleep 1
 done
