@@ -23,6 +23,13 @@ async def test_get_root_index_html():
         # Apple PWA meta tags
         assert 'name="apple-mobile-web-app-capable"' in text
         assert 'rel="apple-touch-icon"' in text
+        # Terminal drawer (Ctrl+O)
+        assert 'id="terminal-drawer"' in text
+        assert 'class="terminal-header"' in text
+        assert 'id="btn-clear-logs"' in text
+        assert 'id="btn-close-terminal"' in text
+        assert 'id="terminal-logs"' in text
+        assert "Terminal Logs (Ctrl+O)" in text
 
 
 @pytest.mark.asyncio
@@ -36,6 +43,12 @@ async def test_get_style_css():
         assert "--accent-color" in css
         assert "#chat-feed" in css
         assert ".message-bubble" in css
+        # Terminal drawer styles
+        assert "#terminal-drawer" in css
+        assert "#terminal-drawer.open" in css
+        assert ".terminal-header" in css
+        assert "#terminal-logs" in css
+        assert ".terminal-line" in css
 
 
 @pytest.mark.asyncio
@@ -54,6 +67,14 @@ async def test_get_app_js():
         assert "handleAuthFailure" in js
         assert "btnNewChat" in js
         assert "spokenTranscript" in js
+        # Terminal drawer controls & SSE log handling
+        assert "terminalDrawer" in js
+        assert "terminalLogs" in js
+        assert "btnTerminal" in js
+        assert "btnCloseTerminal" in js
+        assert "btnClearLogs" in js
+        assert "terminal_log" in js
+        assert "appendTerminalLog" in js
 
 
 @pytest.mark.asyncio

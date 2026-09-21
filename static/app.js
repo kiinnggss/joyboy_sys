@@ -14,12 +14,29 @@ const btnSend = document.getElementById("btn-send");
 const preview = document.getElementById("transcription-preview");
 const badgeStatus = document.getElementById("badge-status");
 const btnToggleSound = document.getElementById("btn-toggle-sound");
-const btnTerminal = document.getElementById("btn-terminal");
 const btnNewChat = document.getElementById("btn-new-chat");
 const pinOverlay = document.getElementById("pin-overlay");
 const pinInput = document.getElementById("pin-input");
 const btnSubmitPin = document.getElementById("btn-submit-pin");
 const pinError = document.getElementById("pin-error");
+
+const terminalDrawer = document.getElementById("terminal-drawer");
+const terminalLogs = document.getElementById("terminal-logs");
+const btnTerminal = document.getElementById("btn-terminal");
+const btnCloseTerminal = document.getElementById("btn-close-terminal");
+const btnClearLogs = document.getElementById("btn-clear-logs");
+
+btnTerminal.onclick = () => {
+  terminalDrawer.classList.toggle("open");
+};
+
+btnCloseTerminal.onclick = () => {
+  terminalDrawer.classList.remove("open");
+};
+
+btnClearLogs.onclick = () => {
+  terminalLogs.innerHTML = "";
+};
 
 // PWA Service Worker registration
 if ("serviceWorker" in navigator) {
@@ -213,8 +230,18 @@ function connectSSE() {
       if (isAudioEnabled && event.speech_text) {
         speakResponse(event.speech_text);
       }
+    } else if (event.type === "terminal_log") {
+      appendTerminalLog(event.content);
     }
   };
+}
+
+function appendTerminalLog(line) {
+  const div = document.createElement("div");
+  div.className = "terminal-line";
+  div.textContent = line;
+  terminalLogs.appendChild(div);
+  terminalLogs.scrollTop = terminalLogs.scrollHeight;
 }
 
 function speakResponse(text) {
