@@ -49,15 +49,15 @@ echo "Starting Antigravity PWA server..."
 uvicorn server:app --host 127.0.0.1 --port 8000 --log-level warning &
 SERVER_PID=$!
 
-# 6. Start Cloudflare Tunnel and wait for public URL
+# 6. Start Cloudflare Tunnel and wait for public URL and edge registration
 echo "Starting Cloudflare quick tunnel..."
-$CF tunnel --protocol http2 --url http://127.0.0.1:8000 > "$CF_LOG" 2>&1 &
+$CF tunnel --url http://127.0.0.1:8000 > "$CF_LOG" 2>&1 &
 CF_PID=$!
 
 TUNNEL_URL=""
-for i in {1..30}; do
+for i in {1..40}; do
     TUNNEL_URL=$(grep -o "https://[-a-z0-9.]*\.trycloudflare\.com" "$CF_LOG" | head -n 1 || true)
-    if [ -n "$TUNNEL_URL" ]; then
+    if [ -n "$TUNNEL_URL" ] && grep -q "Registered tunnel connection" "$CF_LOG"; then
         break
     fi
     sleep 1
