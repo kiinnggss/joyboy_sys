@@ -67,6 +67,112 @@ def test_parse_tool_call_command_and_bash():
     assert "$ echo hi" in event_bash["content"]
 
 
+def test_parse_null_fields():
+    # Verify payloads with null values do not raise TypeError
+    event_null_content = parse_stream_line(json.dumps({"type": "text_delta", "content": None}))
+    assert event_null_content == {"type": "chat_token", "content": ""}
+
+    event_null_tool = parse_stream_line(json.dumps({"type": "tool_call", "name": None, "args": None}))
+    assert event_null_tool["type"] == "terminal_log"
+    assert "$  {}" in event_null_tool["content"]
+
+    event_null_thought = parse_stream_line(json.dumps({"type": "thought", "thought": None}))
+    assert event_null_thought == {"type": "terminal_log", "content": "[Thinking] "}
+
+    event_null_output = parse_stream_line(json.dumps({"type": "tool_output", "output": None}))
+    assert event_null_output == {"type": "terminal_log", "content": ""}
+
+
+def test_parse_agy_step_update_tool():
+    # Real agy step_update with tool
+    raw = json.dumps({
+        "event": "step_update",
+        "step_update": {
+            "conversation_id": "test-conv",
+            "step_index": 2,
+            "state": "ACTIVE",
+            "step_type": "tool",
+            "tool_name": "view_file",
+            "tool_info": {
+                "name": "view_file",
+                "parameters": {"AbsolutePath": "/home/joyboy/AGENTS.md"}
+            }
+        }
+    })
+    event = parse_stream_line(raw)
+    assert event["type"] == "terminal_log"
+    assert "$ view_file" in event["content"]
+    assert "/home/joyboy/AGENTS.md" in event["content"]
+
+
+def test_parse_agy_step_update_content():
+    # Real agy step_update with content/text
+    raw = json.dumps({
+        "event": "step_update",
+        "step_update": {
+            "step_type": "agent_response",
+            "content": "Streamed token chunk"
+        }
+    })
+    event = parse_stream_line(raw)
+    assert event["type"] == "chat_token"
+    assert event["content"] == "Streamed token chunk"
+
+
+def test_parse_agy_step_update_thought():
+    # Real agy step_update with thought/thinking
+    raw = json.dumps({
+        "event": "step_update",
+        "step_update": {
+            "step_type": "agent_response",
+            "thought": "Considering next step"
+        }
+    })
+    event = parse_stream_line(raw)
+    assert event["type"] == "terminal_log"
+    assert event["content"] == "[Thinking] Considering next step"
+
+
+def test_parse_agy_step_update_output():
+    raw = json.dumps({
+        "event": "step_update",
+        "step_update": {
+            "step_type": "tool",
+            "output": "Command succeeded"
+        }
+    })
+    event = parse_stream_line(raw)
+    assert event["type"] == "terminal_log"
+    assert event["content"] == "Command succeeded"
+
+
+def test_parse_agy_result_event():
+    # Real agy result with response
+    raw_success = json.dumps({
+        "event": "result",
+        "result": {
+            "conversation_id": "test-conv",
+            "status": "SUCCESS",
+            "response": "Final answer from assistant."
+        }
+    })
+    event_success = parse_stream_line(raw_success)
+    assert event_success == {"type": "chat_token", "content": "Final answer from assistant."}
+
+    # Real agy result with empty response falls back to terminal_log
+    raw_empty = json.dumps({
+        "event": "result",
+        "result": {
+            "conversation_id": "test-conv",
+            "status": "SUCCESS",
+            "response": ""
+        }
+    })
+    event_empty = parse_stream_line(raw_empty)
+    assert event_empty["type"] == "terminal_log"
+    assert "result" in event_empty["content"]
+
+
 def test_start_conversation():
     cfg = AppConfig(agy_binary="/fake/bin/agy")
     runner = AgentRunner(cfg)
@@ -124,6 +230,48 @@ async def test_run_prompt_stream_success():
         "speech_text": "Hello world! Here is code.",
     }
     assert events[5] == {"type": "status", "content": "Idle"}
+
+
+@pytest.mark.asyncio
+async def test_run_prompt_history_tracking():
+    cfg = AppConfig(agy_binary="/mock/bin/agy")
+    runner = AgentRunner(cfg)
+    conv_id = runner.start_conversation()
+
+    mock_process = AsyncMock()
+    mock_process.stdout.readline = AsyncMock(
+        side_effect=[json.dumps({"type": "text_delta", "content": "Assistant reply"}).encode() + b"\n", b""]
+    )
+    mock_process.stderr.read = AsyncMock(return_value=b"")
+    mock_process.wait = AsyncMock(return_value=0)
+    mock_process.returncode = 0
+
+    with patch("asyncio.create_subprocess_exec", return_value=mock_process):
+        async for _ in runner.run_prompt(conv_id, "User question"):
+            pass
+
+    history = runner.conversations[conv_id]["history"]
+    assert len(history) == 2
+    assert history[0] == {"role": "user", "content": "User question"}
+    assert history[1] == {"role": "assistant", "content": "Assistant reply"}
+
+    # Also verify uninitialized conv_id is tracked via setdefault
+    uninitialized_id = "external-conv-id"
+    mock_process2 = AsyncMock()
+    mock_process2.stdout.readline = AsyncMock(side_effect=[b""])
+    mock_process2.stderr.read = AsyncMock(return_value=b"")
+    mock_process2.wait = AsyncMock(return_value=0)
+    mock_process2.returncode = 0
+
+    with patch("asyncio.create_subprocess_exec", return_value=mock_process2):
+        async for _ in runner.run_prompt(uninitialized_id, "Another question"):
+            pass
+
+    assert uninitialized_id in runner.conversations
+    history2 = runner.conversations[uninitialized_id]["history"]
+    assert len(history2) == 2
+    assert history2[0] == {"role": "user", "content": "Another question"}
+    assert history2[1] == {"role": "assistant", "content": ""}
 
 
 @pytest.mark.asyncio
