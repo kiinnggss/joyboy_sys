@@ -3,7 +3,5 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .env
-hibernation-2026-09-16/
-research-trending-projects-2026-09-16.md
 AGENTS.md
 .superpowers/
